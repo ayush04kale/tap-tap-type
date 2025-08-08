@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Tap Tap Type</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { background: #111; color: #eee; font-family: 'Fira Code', monospace; margin: 0; padding: 40px 20px; }
+    .container { max-width: 900px; margin: auto; }
+    header { text-align: center; font-size: 2.2rem; margin-bottom: 40px; color: #fff; }
+    .stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 15px; margin-bottom: 40px; font-size: 1.2rem; align-items: center; text-align: center; }
+    .word-area { font-size: 22px; line-height: 1.6; user-select: none; word-spacing: 12px; min-height: 120px; margin-bottom: 30px; }
+    .word { display: inline-block; padding-bottom: 2px; }
+    .current-word { border-bottom: 2px solid #888; }
+    .letter.correct { color: #4caf50; }
+    .letter.incorrect { color: #f44336; }
+    button, select {
+      border: none;
+      background: #222;
+      color: #eee;
+      padding: 8px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.3s ease;
+      font-family: 'Fira Code', monospace;
+    }
+    button:hover, select:hover { background: #444; }
+    #chart { margin-top: 25px; padding: 15px; border-radius: 8px; }
+    #chart canvas { background-color: #00000000; border-radius: 8px; }
+    .leaderboard { opacity: 0; transform: translateY(20px) scale(0.95); pointer-events: none; transition: all 0.5s ease; }
+    .leaderboard.show { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+    table { width: 100%; border-collapse: collapse; background: rgba(17, 17, 17, 0.8); border-radius: 8px; overflow: hidden; margin-top: 20px; }
+    th, td { padding: 10px; text-align: center; color: white; }
+    th { background: #222; }
+    tr:nth-child(odd) { background: #0a02026a; }
+    .gold { background: gold; color: #d5d2d2; }
+    .silver { background: silver; color: #ded5d5; }
+    .bronze { background: #cd7f32; color: #fff; }
+    footer {
+      margin-top: 40px;
+      padding: 20px;
+      text-align: center;
+      font-size: 0.9rem;
+      color: #888;
+      border-top: 1px solid #222;
+    }
+    footer strong { color: #ccc; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div id="gameScreen">
+    <header>🎯 Tap Tap Type</header>
+    <div class="stats">
+      <div>Time: <span id="time">30</span>s</div>
+      <div>WPM: <span id="wpm">0</span></div>
+      <div>Acc: <span id="acc">0</span>%</div>
+      <select id="timeSelect">
+        <option value="15">15s</option>
+        <option value="30" selected>30s</option>
+        <option value="60">60s</option>
+        <option value="120">120s</option>
+      </select>
+      <button id="refresh">🔄</button>
+      <button id="showLb">🏆 Leaderboard</button>
+    </div>
+    <div id="wordArea" class="word-area"></div>
+    <div id="chart"><canvas id="lineChart" height="50"></canvas></div>
+  </div>
+  <div id="leaderboard" class="leaderboard">
+    <header>🏆 Leaderboard</header>
+    <table id="lb">
+      <thead><tr><th>#</th><th>Name</th><th>WPM</th><th>Accuracy</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <br>
+    <button id="backBtn">⬅ Back</button>
+  </div>
+</div>
+
+<audio id="keySound" src="https://assets.mixkit.co/sfx/preview/mixkit-soft-click-2325.mp3"></audio>
+
+<script>
+  const passages = [
+    "typing with neon glow design is fun and immersive lets build your speed and accuracy with style keep your eyes on each character and let the neon guide your typing journey",
+    "the quick brown fox jumps over the lazy dog under neon lights every keystroke feeling sharp and precise across the glowing keyboard layout enjoy the rhythm",
+    "in the world of fast fingers and sharp minds the tap tap typing game stands tall challenge yourself with longer phrases focus on accuracy speed and rhythm and enjoy the thrill of every correct keystroke"
+  ];
+
+  let words = [], currentWordIndex = 0, currentLetterIndex = 0;
+  let started = false, timeLeft = 30, total = 30, timer;
+  let wpm = 0, acc = 0, wpmHist = [];
+  let lb = JSON.parse(localStorage.getItem("tapLb") || "[]");
+  let chart;
+
+  const wordArea = document.getElementById("wordArea");
+  const tEl = document.getElementById("time");
+  const wEl = document.getElementById("wpm");
+  const aEl = document.getElementById("acc");
+  const rBtn = document.getElementById("refresh");
+  const keySnd = document.getElementById("keySound");
+  const timeSelect = document.getElementById("timeSelect");
+
+  timeSelect.addEventListener("change", e => {
+    total = parseInt(e.target.value);
+    load();
+  });
+
+  function load() {
+    wordArea.innerHTML = "";
+    const text = passages[Math.floor(Math.random()*passages.length)];
+    words = text.split(" ").map(word => word.split(""));
+    words.forEach((letters, i) => {
+      const wordSpan = document.createElement("span");
+      wordSpan.classList.add("word");
+      if (i === 0) wordSpan.classList.add("current-word");
+      letters.forEach(l => {
+        const letterSpan = document.createElement("span");
+        letterSpan.innerText = l;
+        letterSpan.classList.add("letter");
+        wordSpan.appendChild(letterSpan);
+      });
+      wordArea.appendChild(wordSpan);
+      wordArea.append(" ");
+    });
+    currentWordIndex = 0;
+    currentLetterIndex = 0;
+    started = false;
+    timeLeft = total;
+    wpmHist = [];
+    wpm = 0; acc = 0;
+    tEl.innerText = timeLeft;
+    wEl.innerText = 0;
+    aEl.innerText = 0;
+    if (chart) chart.destroy();
+  }
+
+  function startTimer() {
+    timer = setInterval(() => {
+      timeLeft--;
+      tEl.innerText = timeLeft;
+      updateWPM();
+      if (timeLeft <= 0) {
+        clearInterval(timer);
+        save();
+      }
+    }, 1000);
+  }
+
+  function updateWPM() {
+    const correct = document.querySelectorAll(".letter.correct").length;
+    const mins = (total - timeLeft) / 60;
+    const cw = Math.round((correct / 5) / (mins) || 0);
+    wpm = cw;
+    wpmHist.push(cw);
+    wEl.innerText = cw;
+  }
+
+  function showChart() {
+    const ctx = document.getElementById("lineChart").getContext("2d");
+    chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: wpmHist.map((_, i) => i + 1),
+        datasets: [{
+          data: wpmHist,
+          borderColor: "#36c",
+          borderWidth: 2,
+          pointRadius: 3,
+          pointBackgroundColor: "#36c",
+          fill: false,
+          tension: 0.3
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#888" } },
+          y: { grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#888" } }
+        }
+      }
+    });
+  }
+
+  function save() {
+    const name = prompt("Your name:", "Guest") || "Guest";
+    lb.push({ name, wpm, acc });
+    lb.sort((a, b) => b.wpm - a.wpm);
+    lb = lb.slice(0, 3);
+    localStorage.setItem("tapLb", JSON.stringify(lb));
+    showChart();
+
+    const lbTable = document.querySelector("#lb tbody");
+    lbTable.innerHTML = "";
+
+    if (lb.length === 0) {
+      lbTable.innerHTML = "<tr><td colspan='4'>No data yet</td></tr>";
+    } else {
+      lb.forEach((p, i) => {
+        const cls = i === 0 ? "gold" : i === 1 ? "silver" : i === 2 ? "bronze" : "";
+        lbTable.innerHTML += `<tr class="${cls}"><td>${i + 1}</td><td>${p.name}</td><td>${p.wpm}</td><td>${p.acc}%</td></tr>`;
+      });
+    }
+  }
+
+  document.addEventListener("keydown", e => {
+    if (!started && e.key.length === 1 && e.key !== " ") {
+      started = true;
+      startTimer();
+    }
+
+    if (timeLeft <= 0) {
+      if (e.key === " ") e.preventDefault();
+      return;
+    }
+
+    const currentWord = wordArea.querySelectorAll(".word")[currentWordIndex];
+    const letters = currentWord.querySelectorAll(".letter");
+
+    if (e.key.length === 1 && e.key !== " ") {
+      keySnd.currentTime = 0;
+      keySnd.play();
+      if (currentLetterIndex < letters.length) {
+        letters[currentLetterIndex].classList.add(e.key === letters[currentLetterIndex].innerText ? "correct" : "incorrect");
+        currentLetterIndex++;
+      }
+      const corr = document.querySelectorAll(".letter.correct").length;
+      const totalTyped = document.querySelectorAll(".letter.correct, .letter.incorrect").length;
+      acc = Math.round((corr / totalTyped) * 100) || 0;
+      aEl.innerText = acc;
+    }
+
+    else if (e.key === "Backspace") {
+      if (currentLetterIndex > 0) {
+        currentLetterIndex--;
+        letters[currentLetterIndex].classList.remove("correct", "incorrect");
+      }
+    }
+
+    else if (e.key === " ") {
+      const corr = document.querySelectorAll(".letter.correct").length;
+      const totalTyped = document.querySelectorAll(".letter.correct, .letter.incorrect").length;
+      acc = Math.round((corr / totalTyped) * 100) || 0;
+      aEl.innerText = acc;
+
+      currentWordIndex++;
+      currentLetterIndex = 0;
+
+      const allWords = wordArea.querySelectorAll(".word");
+      allWords.forEach(w => w.classList.remove("current-word"));
+
+      if (currentWordIndex < words.length) {
+        allWords[currentWordIndex].classList.add("current-word");
+      } else {
+        clearInterval(timer); // ✅ Timer stop
+        save(); // ✅ Passage complete hone par save call
+        return;
+      }
+
+      e.preventDefault();
+    }
+  });
+
+  rBtn.addEventListener("click", load);
+  window.onload = load;
+
+  document.getElementById("showLb").addEventListener("click", () => {
+    document.getElementById("gameScreen").style.display = "none";
+    document.getElementById("leaderboard").classList.add("show");
+  });
+
+  document.getElementById("backBtn").addEventListener("click", () => {
+    document.getElementById("leaderboard").classList.remove("show");
+    setTimeout(() => document.getElementById("gameScreen").style.display = "block", 500);
+  });
+</script>
+
+<footer>
+  <p><strong>Tap Tap Type</strong> by <strong>Ayush Kale</strong></p>
+  <p>A minimal typing speed test to build speed and accuracy.</p>
+  <p>
+    <strong>Shortcuts:</strong>
+    <span style="margin: 0 10px;">↩ Restart</span>
+    <span style="margin: 0 10px;">Space → Next word</span>
+    <span style="margin: 0 10px;">⌫ Backspace → Undo</span>
+  </p>
+</footer>
+</body>
+</html>
